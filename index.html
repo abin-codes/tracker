@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SOS Tactical System</title>
+    
+    <script src="https://cdn.pubnub.com/sdk/javascript/pubnub.7.2.0.min.js"></script>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+
+    <style>
+        /* --- CORE STYLES --- */
+        :root {
+            --bg-color: #050505;
+            --panel-bg: #111;
+            --accent: #3b82f6; /* Police Blue */
+            --alert: #ef4444;  /* Red */
+            --warn: #f59e0b;   /* Orange */
+            --safe: #10b981;   /* Green */
+            --text: #e2e8f0;
+        }
+
+        body { margin: 0; padding: 0; font-family: 'Inter', sans-serif; background: var(--bg-color); color: var(--text); overflow: hidden; }
+        
+        /* Utility */
+        .hidden { display: none !important; }
+        .blink { animation: blinker 1s linear infinite; }
+        @keyframes blinker { 50% { opacity: 0.3; } }
+
+        /* --- SCREEN 1: LANDING --- */
+        #mode-select {
+            height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: radial-gradient(circle at center, #222 0%, #000 100%); gap: 25px; padding: 20px;
+        }
+        .btn-mode {
+            background: rgba(255,255,255,0.05); border: 1px solid #333; color: white;
+            padding: 25px; width: 100%; max-width: 320px; border-radius: 12px;
+            font-size: 1.1rem; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+            transition: 0.2s; font-family: 'JetBrains Mono', monospace;
+        }
+        .btn-mode:active { background: #333; transform: scale(0.98); }
+        .btn-icon { font-size: 1.5rem; }
+
+        /* --- SCREEN 2: WATCH UI (MOBILE OPTIMIZED) --- */
+        #watch-interface {
+            background: #000; height: 100vh; width: 100vw; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; position: relative;
+        }
+        
+        .watch-screen {
+            width: 90%; max-width: 350px; aspect-ratio: 1/1.2;
+            background: #111; border-radius: 40px; border: 4px solid #333;
+            display: flex; flex-direction: column; justify-content: space-between; padding: 25px;
+            box-shadow: 0 0 50px rgba(0,0,0,0.8); position: relative;
+        }
+
+        .header-bar { display: flex; justify-content: space-between; color: #666; font-size: 0.8rem; font-family: 'JetBrains Mono', monospace; }
+
+        /* The Big SOS Button */
+        .sos-container {
+            flex-grow: 1; display: flex; align-items: center; justify-content: center;
+        }
+        .sos-btn {
+            width: 160px; height: 160px; border-radius: 50%;
+            background: radial-gradient(130% 130% at 50% 10%, #222 40%, #000 100%);
+            border: 2px solid #444; display: flex; align-items: center; justify-content: center;
+            flex-direction: column; cursor: pointer; user-select: none;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5); transition: border 0.1s;
+        }
+        .sos-btn:active { transform: scale(0.96); }
+        .sos-text { font-size: 2rem; font-weight: 800; letter-spacing: 2px; color: #fff; }
+        .sos-sub { font-size: 0.7rem; color: #666; margin-top: 5px; }
+
+        .status-bar { text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; color: #444; margin-bottom: 10px; }
+        
+        .fingerprint-scanner {
+            height: 60px; border: 1px dashed #333; border-radius: 15px;
+            display: flex; align-items: center; justify-content: center;
+            color: #444; font-size: 0.8rem; cursor: pointer; transition: 0.3s;
+        }
+        .fingerprint-scanner:active { background: #222; color: #fff; border-color: #666; }
+
+        /* --- SCREEN 3: POLICE DASHBOARD (RESPONSIVE) --- */
+        #monitor-interface {
+            height: 100vh; display: grid; grid-template-rows: 60px 1fr;
+        }
+
+        .nav-bar {
+            background: #0f172a; border-bottom: 1px solid #1e293b; display: flex; align-items: center; padding: 0 20px;
+            justify-content: space-between;
+        }
+        .brand { font-weight: 800; letter-spacing: 1px; color: #fff; display: flex; align-items: center; gap: 10px; }
+        .live-dot { width: 10px; height: 10px; background: #ef4444; border-radius: 50%; box-shadow: 0 0 10px #ef4444; animation: blinker 1s infinite; }
+
+        .dashboard-grid {
+            display: grid; grid-template-columns: 320px 1fr; height: 100%; overflow: hidden;
+        }
+        
+        /* Sidebar */
+        .sidebar { background: #0f172a; border-right: 1px solid #1e293b; display: flex; flex-direction: column; }
+        
+        .data-panel { padding: 20px; border-bottom: 1px solid #1e293b; }
+        .data-row { display: flex; justify-content: space-between; margin-bottom: 15px; align-items: center; }
+        .label { font-size: 0.75rem; color: #64748b; font-family: 'JetBrains Mono'; text-transform: uppercase; }
+        .value { font-size: 1.1rem; font-weight: 600; font-family: 'JetBrains Mono'; }
+        
+        .alert-card {
+            background: rgba(239, 68, 68, 0.1); border: 1px solid #ef4444; padding: 15px; 
+            border-radius: 8px; text-align: center; display: none; margin-bottom: 20px;
+        }
+        .alert-text { color: #ef4444; font-weight: 800; font-size: 1.2rem; animation: blinker 0.5s infinite; }
+
+        .log-container { flex-grow: 1; background: #020617; padding: 15px; overflow-y: auto; font-family: 'JetBrains Mono'; font-size: 0.75rem; }
+        .log-entry { margin-bottom: 6px; border-left: 2px solid #333; padding-left: 8px; opacity: 0.7; }
+        .log-entry.latest { opacity: 1; border-color: #3b82f6; }
+        .log-entry.crit { border-color: #ef4444; color: #fca5a5; }
+
+        #map { background: #0f172a; width: 100%; height: 100%; }
+
+        /* Mobile Responsive for Dashboard */
+        @media (max-width: 768px) {
+            .dashboard-grid { grid-template-columns: 1fr; grid-template-rows: 1fr 250px; }
+            .sidebar { order: 2; height: 250px; border-right: none; border-top: 1px solid #333; }
+            .log-container { display: none; } /* Hide logs on mobile to save space */
+        }
+    </style>
+</head>
+<body>
+
+    <div id="mode-select">
+        <div style="text-align:center; margin-bottom:20px;">
+            <h1 style="margin:0; font-size:1.8rem;">SECURE LINK</h1>
+            <p style="color:#666; margin:5px 0 0 0;">Response System v3.1</p>
+        </div>
+        
+        <button class="btn-mode" onclick="startApp('watch')">
+            <span>⌚ WATCH MODE</span>
+            <span class="btn-icon">→</span>
+        </button>
+        
+        <button class="btn-mode" onclick="startApp('monitor')">
+            <span>🚓 POLICE COMMAND</span>
+            <span class="btn-icon">→</span>
+        </button>
+    </div>
+
+    <div id="watch-interface" class="hidden">
+        <div class="watch-screen">
+            <div class="header-bar">
+                <span>Devika'S WATCH</span>
+                <span>🔋 85%</span>
+            </div>
+
+            <div class="sos-container">
+                <div id="sos-btn" class="sos-btn">
+                    <span class="sos-text">SOS</span>
+                    <span class="sos-sub">TAP 3 TIMES</span>
+                </div>
+            </div>
+
+            <div id="watch-status" class="status-bar">SYSTEM READY</div>
+
+            <div id="fingerprint" class="fingerprint-scanner">
+                <span>(Double Tap to Cancel)</span>
+            </div>
+        </div>
+    </div>
+
+    <div id="monitor-interface" class="hidden">
+        <div class="nav-bar">
+            <div class="brand"><div class="live-dot"></div> KOCHI CONTROL CENTER</div>
+            <div style="font-family: 'JetBrains Mono'; font-size: 0.8rem; color: #64748b;" id="clock">00:00:00</div>
+        </div>
+
+        <div class="dashboard-grid">
+            <div class="sidebar">
+                <div class="data-panel">
+                    <div id="alert-box" class="alert-card">
+                        <div class="alert-text">SOS IN PROGRESS</div>
+                        <div style="font-size:0.8rem; color:#fca5a5; margin-top:5px;">SUBJECT IN DISTRESS</div>
+                    </div>
+
+                    <div class="data-row">
+                        <div>
+                            <div class="label">SUBJECT</div>
+                            <div class="value">Devika SHAJU</div>
+                        </div>
+                        <div style="text-align:right">
+                            <div class="label">STATUS</div>
+                            <div class="value" id="disp-status" style="color:#10b981">SAFE</div>
+                        </div>
+                    </div>
+
+                    <div class="data-row">
+                        <div>
+                            <div class="label">SPEED</div>
+                            <div class="value"><span id="disp-spd">0</span> <span style="font-size:0.7rem">km/h</span></div>
+                        </div>
+                        <div style="text-align:right">
+                            <div class="label">HR (BPM)</div>
+                            <div class="value" id="disp-hr">--</div>
+                        </div>
+                    </div>
+                    
+                    <div class="data-row">
+                        <div style="width:100%">
+                            <div class="label">GPS ACCURACY</div>
+                            <div style="height:4px; background:#333; margin-top:5px; border-radius:2px; overflow:hidden;">
+                                <div style="width:85%; background:#10b981; height:100%;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="log-container" id="log-feed">
+                    <div class="log-entry">System Initialized. Waiting for signal...</div>
+                </div>
+            </div>
+
+            <div id="map"></div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. CONFIGURATION (YOUR KEYS) ---
+        const PUB_KEY = 'pub-c-637cb596-8d9b-430a-83f2-270e9a0b795e'; 
+        const SUB_KEY = 'sub-c-9b3dc756-5e41-45cd-a3da-7f537bce1c3b'; 
+        const CHANNEL = 'sos_demo_channel'; 
+
+        const pubnub = new PubNub({ publishKey: PUB_KEY, subscribeKey: SUB_KEY, uuid: "user-" + Math.random() });
+        
+        // --- 2. KOCHI SIMULATION DATA ---
+        // Center of Kaloor, Kochi
+        const KALOOR_LAT = 9.9981; 
+        const KALOOR_LNG = 76.2873; 
+        
+        // Audio
+        const siren = new Audio('https://assets.mixkit.co/active_storage/sfx/995/995-preview.mp3');
+        siren.loop = true;
+
+        // State
+        let map, marker, circle;
+        let simInterval;
+        let currentLat = KALOOR_LAT;
+        let currentLng = KALOOR_LNG;
+
+        // --- 3. APP SWITCHER ---
+        function startApp(mode) {
+            document.getElementById('mode-select').classList.add('hidden');
+            if(mode === 'watch') {
+                document.getElementById('watch-interface').classList.remove('hidden');
+                initWatch();
+            } else {
+                document.getElementById('monitor-interface').classList.remove('hidden');
+                initMonitor();
+            }
+        }
+
+        // --- 4. WATCH LOGIC (SENDER) ---
+        function initWatch() {
+            let tapCount = 0;
+            let tapTimer, countdownTimer;
+            let isSOS = false;
+            
+            const btn = document.getElementById('sos-btn');
+            const status = document.getElementById('watch-status');
+            const finger = document.getElementById('fingerprint');
+
+            // Triple Tap
+            btn.addEventListener('click', () => {
+                if(isSOS) return;
+                tapCount++;
+                
+                // Visual Pulse
+                btn.style.borderColor = "#fff";
+                setTimeout(()=> btn.style.borderColor = "#444", 100);
+
+                clearTimeout(tapTimer);
+                tapTimer = setTimeout(() => { tapCount = 0; }, 800);
+
+                if (tapCount >= 3) {
+                    tapCount = 0;
+                    startPreSOS();
+                }
+            });
+
+            function startPreSOS() {
+                isSOS = true;
+                let sec = 10;
+                
+                // Update UI
+                status.innerText = `SENDING IN ${sec}s`;
+                status.style.color = "#f59e0b";
+                finger.style.borderColor = "#f59e0b";
+                
+                // Notify Police
+                publish({ status: 'WARNING' });
+
+                countdownTimer = setInterval(() => {
+                    sec--;
+                    status.innerText = `SENDING IN ${sec}s`;
+                    if (sec <= 0) {
+                        clearInterval(countdownTimer);
+                        triggerSOS();
+                    }
+                }, 1000);
+            }
+
+            // Fingerprint Cancel
+            let fingerTaps = 0;
+            finger.addEventListener('click', () => {
+                fingerTaps++;
+                setTimeout(() => fingerTaps = 0, 500);
+
+                // Visual Feedback
+                finger.style.backgroundColor = "#222";
+                setTimeout(()=> finger.style.backgroundColor = "transparent", 100);
+
+                if (fingerTaps === 2 && isSOS) {
+                    clearInterval(countdownTimer);
+                    clearInterval(simInterval); // Stop Simulation
+                    isSOS = false;
+                    
+                    status.innerText = "CANCELLED";
+                    status.style.color = "#10b981";
+                    finger.style.borderColor = "#333";
+                    
+                    publish({ status: 'SAFE' });
+                }
+            });
+
+            function triggerSOS() {
+                status.innerText = "SOS SENT! TRACKING...";
+                status.style.color = "#ef4444";
+                btn.style.borderColor = "#ef4444";
+                btn.style.animation = "blinker 1s infinite";
+
+                // START SIMULATED MOVEMENT AROUND KALOOR
+                simInterval = setInterval(() => {
+                    // Move slightly randomly (Simulating running/walking)
+                    currentLat += (Math.random() - 0.5) * 0.0005; 
+                    currentLng += (Math.random() - 0.5) * 0.0005;
+                    
+                    // Random Heart Rate & Speed
+                    const hr = Math.floor(Math.random() * (160 - 110) + 110);
+                    const spd = (Math.random() * (15 - 5) + 5).toFixed(1);
+
+                    publish({
+                        status: 'SOS',
+                        lat: currentLat,
+                        lng: currentLng,
+                        hr: hr,
+                        spd: spd
+                    });
+                }, 3000); // Send update every 3 seconds
+            }
+
+            function publish(data) {
+                pubnub.publish({ channel: CHANNEL, message: data });
+            }
+        }
+
+        // --- 5. MONITOR LOGIC (RECEIVER) ---
+        function initMonitor() {
+            // Setup Map (Dark Mode)
+            map = L.map('map').setView([KALOOR_LAT, KALOOR_LNG], 14);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '© OpenStreetMap © CARTO'
+            }).addTo(map);
+
+            marker = L.marker([KALOOR_LAT, KALOOR_LNG]).addTo(map);
+            circle = L.circle([KALOOR_LAT, KALOOR_LNG], { radius: 100, color: 'red', fillOpacity: 0.2 }).addTo(map);
+
+            // Clock
+            setInterval(() => {
+                document.getElementById('clock').innerText = new Date().toLocaleTimeString();
+            }, 1000);
+
+            // Listen
+            pubnub.subscribe({ channels: [CHANNEL] });
+            pubnub.addListener({
+                message: (e) => updateDashboard(e.message)
+            });
+        }
+
+        function updateDashboard(data) {
+            const statusTxt = document.getElementById('disp-status');
+            const alertBox = document.getElementById('alert-box');
+
+            if (data.status === 'WARNING') {
+                statusTxt.innerText = "COUNTDOWN";
+                statusTxt.style.color = "#f59e0b";
+                log("WARNING: Subject initiated SOS sequence.");
+            }
+            else if (data.status === 'SAFE') {
+                statusTxt.innerText = "SAFE";
+                statusTxt.style.color = "#10b981";
+                alertBox.style.display = "none";
+                siren.pause();
+                siren.currentTime = 0;
+                log("INFO: Alarm cancelled by user.");
+            }
+            else if (data.status === 'SOS') {
+                statusTxt.innerText = "CRITICAL";
+                statusTxt.style.color = "#ef4444";
+                alertBox.style.display = "block";
+                
+                // Update Data
+                document.getElementById('disp-spd').innerText = data.spd;
+                document.getElementById('disp-hr').innerText = data.hr;
+
+                // Update Map
+                const newLoc = [data.lat, data.lng];
+                marker.setLatLng(newLoc);
+                circle.setLatLng(newLoc);
+                map.setView(newLoc, 16);
+
+                // Play Sound (Needs interaction first)
+                siren.play().catch(e => console.log("Click to enable audio"));
+
+                log(`CRITICAL: Loc ${data.lat.toFixed(4)}, ${data.lng.toFixed(4)} | HR: ${data.hr}`, "crit");
+            }
+        }
+
+        function log(msg, type="") {
+            const feed = document.getElementById('log-feed');
+            const div = document.createElement('div');
+            div.className = `log-entry ${type} latest`;
+            div.innerText = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            feed.prepend(div);
+        }
+    </script>
+</body>
+</html>
